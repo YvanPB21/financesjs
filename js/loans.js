@@ -3,6 +3,14 @@
 let allLoans = [];
 let loanFilter = 'all';
 
+// Evita overflow de mes (ej: 31 Mar + 1 mes → 30 Abr, no 1 May)
+function addOneMonth(date) {
+    const day = date.getDate();
+    date.setMonth(date.getMonth() + 1);
+    if (date.getDate() !== day) date.setDate(0);
+    return date;
+}
+
 function setLoanType(type) {
     document.getElementById('loan-type').value = type;
     document.getElementById('btn-loan-lent').classList.toggle('active', type === 'lent');
@@ -75,9 +83,8 @@ async function saveLoan(event) {
     const monthlyPayment = parseFloat(document.getElementById('loan-installment-amount').value);
     const date = document.getElementById('loan-date').value;
 
-    // Generar cuotas iniciales si es nuevo
     let installments = [];
-    if (!id) {
+    {
         let currentDate = new Date(date + 'T00:00:00');
         for (let i = 1; i <= n; i++) {
             installments.push({
@@ -86,21 +93,7 @@ async function saveLoan(event) {
                 amount: monthlyPayment,
                 status: 'pending'
             });
-            currentDate.setMonth(currentDate.getMonth() + 1);
-        }
-    } else {
-        // Al editar, podríamos querer recalcular o mantener las cuotas. 
-        // Simplificamos: si cambia el monto/cuotas drásticamente, el backend o frontend debería decidir.
-        // Aquí regeneramos si el usuario guarda, asumiendo que es un "reset".
-        let currentDate = new Date(date + 'T00:00:00');
-        for (let i = 1; i <= n; i++) {
-            installments.push({
-                number: i,
-                dueDate: currentDate.toISOString().split('T')[0],
-                amount: monthlyPayment,
-                status: 'pending'
-            });
-            currentDate.setMonth(currentDate.getMonth() + 1);
+            addOneMonth(currentDate);
         }
     }
 
@@ -153,7 +146,13 @@ async function toggleInstallment(loanId, installmentIndex) {
     if (!loan) return;
 
     const inst = loan.installments[installmentIndex];
-    inst.status = inst.status === 'paid' ? 'pending' : 'paid';
+    if (inst.status === 'paid') {
+        inst.status = 'pending';
+        delete inst.paidAt;
+    } else {
+        inst.status = 'paid';
+        inst.paidAt = new Date().toISOString();
+    }
 
     // Update loan overall status
     const paidCount = loan.installments.filter(i => i.status === 'paid').length;
@@ -227,10 +226,11 @@ function openLoanDetail(loanId) {
                         <div>
                             <p class="text-xs font-bold ${inst.status === 'paid' ? 'text-brand-400' : 'text-white'}">Cuota ${inst.number}</p>
                             <p class="text-[10px] text-dark-500">${formatDateLabel(inst.dueDate)}</p>
+                            ${inst.status === 'paid' && inst.paidAt ? `<p class="text-[10px] text-brand-600 mt-0.5">Pagado el ${formatDateLabel(inst.paidAt.split('T')[0])}</p>` : ''}
                         </div>
                         <div class="flex items-center gap-3">
                             <p class="text-sm font-bold text-white">S/ ${formatNumber(inst.amount)}</p>
-                            <button onclick="toggleInstallment('${loan.id}', ${idx})" 
+                            <button onclick="toggleInstallment('${loan.id}', ${idx})"
                                 class="w-8 h-8 rounded-lg flex items-center justify-center transition-all ${inst.status === 'paid' ? 'bg-brand-500 text-white' : 'bg-dark-700 text-dark-400'}">
                                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
                             </button>
